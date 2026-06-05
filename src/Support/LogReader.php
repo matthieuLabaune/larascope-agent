@@ -9,7 +9,7 @@ class LogReader
      *
      * @return array<int, array{timestamp: string, env: string, level: string, message: string}>
      */
-    public static function recent(int $limit = 50, ?string $levelFilter = null, ?string $glob = null): array
+    public static function recent(int $limit = 50, ?string $levelFilter = null, ?string $glob = null, int $offset = 0): array
     {
         $path = $glob !== null ? self::mostRecent($glob) : self::activeLogFile();
 
@@ -17,7 +17,8 @@ class LogReader
             return [];
         }
 
-        $lines = self::tail($path, 4000);
+        // Tail enough history to satisfy deep pagination (offset + limit).
+        $lines = self::tail($path, max(4000, ($offset + $limit) * 4));
         $entries = [];
         $pattern = '/^\[(?<ts>\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}[^\]]*)\]\s+(?<env>\w+)\.(?<level>\w+):\s*(?<msg>.*)$/';
 
@@ -37,7 +38,7 @@ class LogReader
             $entries = array_values(array_filter($entries, fn (array $e): bool => $e['level'] === $wanted));
         }
 
-        return array_slice(array_reverse($entries), 0, $limit);
+        return array_slice(array_reverse($entries), $offset, $limit);
     }
 
     /**
@@ -90,7 +91,9 @@ class LogReader
             return [];
         }
 
-        $chunk = min($size, 512 * 1024);
+        // Scale the read window to the requested line count (~500 bytes/line),
+        // capped at 8 MB so deep pagination still has enough history.
+        $chunk = min($size, max(512 * 1024, min($maxLines * 500, 8 * 1024 * 1024)));
         $handle = fopen($path, 'rb');
         if ($handle === false) {
             return [];

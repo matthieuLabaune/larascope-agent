@@ -12,14 +12,15 @@ class LogsController
     public function __invoke(Request $request): JsonResponse
     {
         $level = $request->query('level');
-        $limit = (int) $request->query('limit', 50);
-        $limit = max(1, min($limit, 200));
+        $limit = (int) $request->query('limit', 100);
+        $limit = max(1, min($limit, 1000));
+        $offset = max(0, (int) $request->query('offset', 0));
 
         $files = $this->availableFiles();
         $requested = (string) $request->query('file', 'laravel');
         $glob = $files[$requested]['path'] ?? null;
 
-        $entries = LogReader::recent($limit, is_string($level) ? $level : null, $glob);
+        $entries = LogReader::recent($limit, is_string($level) ? $level : null, $glob, $offset);
 
         $errorCount = count(array_filter(
             $entries,
@@ -34,6 +35,7 @@ class LogsController
                 array_keys($files),
             )),
             'level_filter' => $level,
+            'offset' => $offset,
             'count' => count($entries),
             'error_count' => $errorCount,
             'entries' => $entries,

@@ -3,6 +3,7 @@
 namespace Larascope\Agent\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Larascope\Agent\Support\LogReader;
@@ -12,8 +13,13 @@ use Throwable;
 
 class PulseController
 {
-    public function __invoke(): JsonResponse
+    public function __invoke(Request $request): JsonResponse
     {
+        // Window in minutes (default 1h, up to 7 days) so the app can match the
+        // period the user sees in Laravel Pulse's own dashboard.
+        $window = (int) $request->query('window', 60);
+        $window = max(5, min($window, 10080));
+
         $incidents = [];
 
         $failedJobs = $this->failedJobs();
@@ -26,7 +32,8 @@ class PulseController
             );
         }
 
-        $pulse = PulseReader::recent();
+        $pulse = PulseReader::recent($window);
+        $windowLabel = $window >= 1440 ? round($window / 1440).'j' : ($window >= 60 ? round($window / 60).'h' : $window.'min');
 
         if ($pulse['available']) {
             $exceptionCount = $pulse['counts']['exception'] ?? 0;
@@ -36,7 +43,7 @@ class PulseController
                 $incidents[] = Payload::incident(
                     'pulse-exceptions',
                     $exceptionCount >= 10 ? 'critical' : 'warning',
-                    $exceptionCount.' exception(s) (Pulse, 1h)',
+                    $exceptionCount.' exception(s) (Pulse, '.$windowLabel.')',
                     (string) $lastException,
                 );
             }
@@ -46,7 +53,7 @@ class PulseController
                 $incidents[] = Payload::incident(
                     'pulse-slow-queries',
                     'warning',
-                    $slowQueries.' requête(s) lente(s) (Pulse, 1h)',
+                    $slowQueries.' requête(s) lente(s) (Pulse, '.$windowLabel.')',
                     (string) ($pulse['top']['slow_query'][0]['key'] ?? ''),
                 );
             }

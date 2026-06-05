@@ -87,13 +87,20 @@ class Capabilities
 
     public static function hasPulse(): bool
     {
-        return InstalledVersions::isInstalled('laravel/pulse') && self::tableExists('pulse_entries');
+        if (! InstalledVersions::isInstalled('laravel/pulse')) {
+            return false;
+        }
+
+        // Pulse may live on its own database connection.
+        $connection = config('pulse.storage.database.connection') ?: null;
+
+        return self::tableExists('pulse_entries', $connection);
     }
 
-    public static function tableExists(string $table): bool
+    public static function tableExists(string $table, ?string $connection = null): bool
     {
         try {
-            return Schema::hasTable($table);
+            return Schema::connection($connection)->hasTable($table);
         } catch (Throwable) {
             return false;
         }

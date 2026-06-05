@@ -18,7 +18,16 @@ class PulseReader
      *     top: array<string, array<int, array{key: string, count: int, max_value: int|null}>>,
      * }
      */
-    public static function recent(int $windowMinutes = 60): array
+    /**
+     * Laravel Pulse can be configured with its own database connection; query
+     * that one rather than assuming the app's default connection.
+     */
+    public static function connection(): ?string
+    {
+        return config('pulse.storage.database.connection') ?: config('database.default');
+    }
+
+    public static function recent(int $windowMinutes = 60, int $topLimit = 8): array
     {
         if (! Capabilities::hasPulse()) {
             return ['available' => false, 'window_minutes' => $windowMinutes, 'counts' => [], 'top' => []];
@@ -26,8 +35,9 @@ class PulseReader
 
         try {
             $since = now()->subMinutes($windowMinutes)->getTimestamp();
+            $db = DB::connection(self::connection());
 
-            $counts = DB::table('pulse_entries')
+            $counts = $db->table('pulse_entries')
                 ->where('timestamp', '>=', $since)
                 ->selectRaw('type, count(*) as aggregate')
                 ->groupBy('type')
@@ -41,13 +51,13 @@ class PulseReader
                     continue;
                 }
 
-                $top[$type] = DB::table('pulse_entries')
+                $top[$type] = $db->table('pulse_entries')
                     ->where('type', $type)
                     ->where('timestamp', '>=', $since)
                     ->selectRaw('`key`, count(*) as occurrences, max(`value`) as max_value')
                     ->groupBy('key')
                     ->orderByDesc('occurrences')
-                    ->limit(5)
+                    ->limit($topLimit)
                     ->get()
                     ->map(fn ($row): array => [
                         'key' => self::truncate((string) $row->key),
